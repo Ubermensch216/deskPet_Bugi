@@ -29,6 +29,8 @@ namespace Bugi
         internal bool Diary = true;           // 대화가 끝나면 부기가 일기 한 줄 쓰기
         internal bool Proactive = false;      // 부기가 먼저 말 걸기
         internal int ProactiveMinutes = 40;   // 먼저 말 거는 평균 간격(분)
+        internal bool SceneAi = true;         // 하루 일과·일정 장면의 한마디를 AI 가 정하기(끄면 정해 둔 말)
+        internal bool ScheduleCloud = false;  // EXAONE(외부 서비스)에 일정 제목 보내기(끄면 시각·분류만)
 
         internal bool IsExaone { get { return Provider == "exaone"; } }
         /// <summary>설정에 키가 없으면 환경 변수 EXAONE_API_KEY 를 쓴다.</summary>
@@ -61,6 +63,7 @@ namespace Bugi
                 Func<string, bool, bool> flag = (k, def) => d.TryGetValue(k, out v) ? v != "0" : def;
                 o.Enabled = flag("Enabled", o.Enabled); o.Hotkey = flag("Hotkey", o.Hotkey); o.Sound = flag("Sound", o.Sound);
                 o.Memory = flag("Memory", o.Memory); o.Chips = flag("Chips", o.Chips); o.Diary = flag("Diary", o.Diary); o.Proactive = flag("Proactive", o.Proactive);
+                o.SceneAi = flag("SceneAi", o.SceneAi); o.ScheduleCloud = flag("ScheduleCloud", o.ScheduleCloud);
                 uint hm, hk; string why;
                 if (d.TryGetValue("HotkeyMods", out v) && uint.TryParse(v, out hm) && d.TryGetValue("HotkeyKey", out v) && uint.TryParse(v, out hk) && ChatHotkey.Valid(hm, hk, out why)) { o.HotkeyMods = hm; o.HotkeyKey = hk; }
                 if (d.TryGetValue("Mode", out v) && int.TryParse(v, out n)) o.Mode = n >= 0 && n < ChatMode.All.Length ? n : 0;
@@ -86,6 +89,7 @@ namespace Bugi
             t.Append("; API 키는 이 Windows 계정에서만 풀리게 암호화돼 있어요. 비워 두면 환경 변수 EXAONE_API_KEY 를 써요.\r\nExaoneKeyEnc=" + SecretBox.Protect(ExaoneKey) + "\r\n");
             t.Append("Mode=" + Mode + "\r\nHotkey=" + b(Hotkey) + "\r\nHotkeyMods=" + HotkeyMods + "\r\nHotkeyKey=" + HotkeyKey + "\r\nSound=" + b(Sound) + "\r\nMemory=" + b(Memory) + "\r\nChips=" + b(Chips) + "\r\nDiary=" + b(Diary) + "\r\n");
             t.Append("Proactive=" + b(Proactive) + "\r\nProactiveMinutes=" + ProactiveMinutes + "\r\n");
+            t.Append("SceneAi=" + b(SceneAi) + "\r\nScheduleCloud=" + b(ScheduleCloud) + "\r\n");
             try { Directory.CreateDirectory(Paths.Dir); File.WriteAllText(FilePath, t.ToString(), new UTF8Encoding(true)); return true; }
             catch { return false; }
         }

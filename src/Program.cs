@@ -27,6 +27,13 @@ namespace Bugi
             {
                 if (args[a] == "--lang" && a + 1 < args.Length) { lang = args[++a]; continue; }
                 if (args[a].StartsWith("--lang=")) { lang = args[a].Substring(7); continue; }
+                // --clock HH:mm : 하루 일과를 이 시각인 것처럼 본다(점검용). 날짜는 오늘 그대로.
+                if (args[a] == "--clock" && a + 1 < args.Length)
+                {
+                    TimeSpan? at = Settings.ParseTime(args[++a]);
+                    if (at.HasValue) DailyRoutine.ClockOffsetMinutes = (DateTime.Today + at.Value - DateTime.Now).TotalMinutes;
+                    continue;
+                }
                 rest.Add(args[a]);
             }
             args = rest.ToArray();
@@ -44,6 +51,7 @@ namespace Bugi
             if (args.Length >= 2 && args[0] == "--alert-test") { Environment.Exit(DevTools.AlertTest(args[1], args.Length >= 3 ? args[2].Replace("\\n", "\n") : null)); return; }
             if (args.Length >= 2 && args[0] == "--note-shots") { Environment.Exit(DevTools.NoteShots(args[1])); return; }
             if (args.Length >= 2 && args[0] == "--chat-live") { Environment.Exit(DevTools.ChatLive(args[1])); return; }
+            if (args.Length >= 2 && args[0] == "--scene-live") { Environment.Exit(DevTools.SceneLive(args[1], args.Length >= 3 ? args[2] : null)); return; }
             Loc.Load();   // 저장된 언어 → 없으면 Windows 표시 언어 (--lang 이 있으면 그쪽이 우선)
             int cliExit;
             if (ApiServer.TryForwardCliCommand(args, out cliExit)) { Environment.Exit(cliExit); return; }
@@ -149,6 +157,8 @@ namespace Bugi
                 K("분주분주", (p, w) => SkitShot(p, w, Skit.Busy)), K("Busan", (p, w) => SkitShot(p, w, Skit.Busan)), K("여행", (p, w) => SkitShot(p, w, Skit.Travel)),
                 K("토닥토닥", (p, w) => SkitShot(p, w, Skit.Pat)),
                 K("낮잠", (p, w) => p.SetState(PetState.Sleep, w)),
+                K("꾸벅꾸벅", (p, w) => { p.Demonstrate(w, "doze"); for (int i = 0; i < 110; i++) { w.Now += .02; p.Update(w, .02, null, 0); } }),
+                K("가방 메기", (p, w) => { p.Demonstrate(w, "packup"); for (int i = 0; i < 110; i++) { w.Now += .02; p.Update(w, .02, null, 0); } }),
                 K("눌림", (p, w) => { p.StartSquish(w, .4, .24, PetState.Walk, false); w.Now += .2; p.Update(w, .2, null, 0); }),
                 K("우는중", (p, w) => p.Demonstrate(w, "cry")),
                 K("배고픔", (p, w) => p.Demonstrate(w, "weep")),
@@ -224,6 +234,8 @@ namespace Bugi
                     Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("잠자기", (p, w) => { p.Y = 720; p.Demonstrate(w, "sleep"); }, 3.6, 0),
                     Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("곡괭이질", (p, w) => { p.Y = 720; p.Demonstrate(w, "mine"); }, 3.4, 0),
                     Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("검색", (p, w) => { p.Y = 720; p.Demonstrate(w, "search"); }, 8.0, 0),
+                    Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("꾸벅꾸벅", (p, w) => { p.Y = 720; p.Demonstrate(w, "doze"); }, 3.4, 0),
+                    Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("가방 메기", (p, w) => { p.Y = 720; p.Demonstrate(w, "packup"); }, 5.0, 0),
                     Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("안내", (p, w) => { p.Y = 720; p.Demonstrate(w, "guide"); }, 5.6, 0),
                     Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("배꼽인사", (p, w) => { p.Y = 720; p.Demonstrate(w, "bow"); }, 4.6, 0),
                     Tuple.Create<string, Action<Pet, FakeWorld>, double, double>("응원", (p, w) => { p.Y = 720; p.Demonstrate(w, "skit:Cheer"); }, 5.0, 0),
@@ -987,6 +999,7 @@ namespace Bugi
                 OvertimeState.SelfTests(check);
                 OvertimeUiTests.Run(check);
                 ApiSelfTests(check);
+                RoutineSelfTests(check);
             }
             catch (Exception e) { log.AppendLine("EXCEPTION " + e); failures++; }
             log.AppendLine(failures == 0 ? "ALL PASSED" : failures + " FAILED");
@@ -1042,6 +1055,30 @@ namespace Bugi
 
                 var h = call("GET", "/api/health", null, null);
                 check(h.Key == 200 && Json.Flag(Json.Parse(h.Value), "ok"), "GET /api/health 응답 확인");
+
+                // M-DeskCal 일정 (PUT/GET/DELETE /api/schedule)
+                {
+                    var keepPlay = PlayOptions.Current; PlayOptions.Current = new PlayOptions();
+                    string today = DateTime.Today.ToString("yyyy-MM-dd");
+                    var put = call("PUT", "/api/schedule", "{\"source\":\"m-deskcal\",\"today\":\"" + today + "\",\"titles\":true,\"events\":[{\"id\":\"m1\",\"kind\":\"event\",\"date\":\"" + today + "\",\"start\":\"23:58\",\"end\":\"23:59\",\"allDay\":false,\"done\":false,\"title\":\"주간 회의\",\"tags\":[]}],\"countdowns\":[]}", null);
+                    object pj = Json.Parse(put.Value);
+                    var get = call("GET", "/api/schedule", null, null);
+                    var bad = call("PUT", "/api/schedule", "{\"source\":\"x\"}", null);
+                    var webBlocked = call("PUT", "/api/schedule", "{\"events\":[]}", "https://malicious.example.com");
+                    check(put.Key == 200 && Json.Flag(pj, "ok") && (double)Json.Get(pj, "count") == 1 && get.Key == 200 && Json.Get(Json.Parse(get.Value), "today") is double && (double)Json.Get(Json.Parse(get.Value), "today") == 1
+                        && bad.Key == 400 && webBlocked.Key == 403 && File.Exists(ScheduleStore.FilePath), "PUT/GET /api/schedule 일정 받기 · 저장 · 잘못된 요청 400 · 일반 웹 403");
+                    // M-DeskCal 이 실제로 만든 JSON(개발 점검 --snapshot 이 남긴 파일)을 그대로 받아 보기
+                    string sample = Environment.GetEnvironmentVariable("BUGI_SCHEDULE_SAMPLE");
+                    if (!string.IsNullOrEmpty(sample) && File.Exists(sample))
+                    {
+                        var real = call("PUT", "/api/schedule", File.ReadAllText(sample, Encoding.UTF8), null);
+                        object rj = Json.Parse(real.Value);
+                        check(real.Key == 200 && Json.Flag(rj, "ok") && (double)Json.Get(rj, "count") > 0, "M-DeskCal 이 만든 일정 JSON 받기 (" + (Json.Get(rj, "count") ?? "?") + "건)");
+                    }
+                    var del = call("DELETE", "/api/schedule", null, null);
+                    check(del.Key == 200 && !ScheduleStore.HasData && !File.Exists(ScheduleStore.FilePath), "DELETE /api/schedule 일정 지우기(파일까지)");
+                    PlayOptions.Current = keepPlay;
+                }
 
                 var forbidden = call("POST", "/api/alert", "{\"message\":\"침입\"}", "https://malicious.example.com");
                 check(forbidden.Key == 403, "일반 웹 Origin 403 차단 확인");

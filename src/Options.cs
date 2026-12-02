@@ -147,6 +147,9 @@ namespace Bugi
         internal bool Escape = true, Follow = false, Focus = false, WorkFocus = false, Fullscreen = false;
         internal bool HungerCry = true, Secrets = true, ShortRest = false, ShowAffinity = false;
         internal bool PositionFixed = false;
+        internal bool Routine = true;        // 하루 일과 따라 하기(시간대마다 동작 비중 · 걸음 · 쉬는 빈도)
+        internal bool RoutineTalk = true;    // 시간대 한마디(구간이 바뀔 때 · 가끔 혼잣말)
+        internal bool ScheduleReact = true;  // M-DeskCal 일정에 반응하기
         internal bool PetPower = true;       // 펫 전원: 꺼지면 펫이 화면에서 사라지고 움직이지 않는다(알람 · 알림은 그대로 온다)
         internal bool Outfit = false;        // 근무복(기본은 하늘색 조끼 + 명찰)을 입고 지내기
         internal OutfitStyle OutfitStyle = OutfitStyle.Vest;           // 근무복 종류(가이드북 p18)
@@ -172,7 +175,10 @@ namespace Bugi
         internal static bool IsFocus(DateTime now)
         {
             var o = Current;
-            return o.Focus || (o.WorkFocus && now.DayOfWeek != DayOfWeek.Saturday && now.DayOfWeek != DayOfWeek.Sunday && now.Hour >= 9 && now.Hour < 18);
+            if (o.Focus || (DailyRoutine.Applies && DailyRoutine.Quiet)) return true;   // 회의·발표 중에도 얌전히
+            if (!o.WorkFocus || OvertimeState.IsHoliday(now)) return false;
+            int t = now.Hour * 60 + now.Minute;                                         // 평일 근무시간: 출근(기본 근무 시작) ~ 퇴근 알림 시각
+            return t >= DailyRoutine.StartMin && t < DailyRoutine.LeaveMin;
         }
 
         private static double ReadNumber(string text, double fallback, double min, double max)
@@ -194,6 +200,7 @@ namespace Bugi
                 o.Escape = flag("Escape", o.Escape); o.Follow = flag("Follow", o.Follow); o.Focus = flag("Focus", o.Focus); o.WorkFocus = flag("WorkFocus", o.WorkFocus);
                 o.Fullscreen = flag("Fullscreen", o.Fullscreen); o.HungerCry = flag("HungerCry", o.HungerCry); o.Secrets = flag("Secrets", o.Secrets);
                 o.ShortRest = flag("ShortRest", o.ShortRest); o.ShowAffinity = flag("ShowAffinity", o.ShowAffinity);
+                o.Routine = flag("Routine", o.Routine); o.RoutineTalk = flag("RoutineTalk", o.RoutineTalk); o.ScheduleReact = flag("ScheduleReact", o.ScheduleReact);
                 o.PositionFixed = flag("PositionFixed", o.PositionFixed); o.PetPower = flag("PetPower", o.PetPower); o.Outfit = flag("Outfit", o.Outfit);
                 o.AccBag = flag("AccBag", o.AccBag); o.AccVisor = flag("AccVisor", o.AccVisor); o.AccSunglasses = flag("AccSunglasses", o.AccSunglasses);
                 OutfitStyle ostyle;
@@ -229,6 +236,7 @@ namespace Bugi
             t.Append("EscapeDelay=" + f(EscapeDelay) + "\r\nHungerMinutes=" + HungerMinutes + "\r\n");
             t.Append("PetOpacityPercent=" + PetOpacityPercent + "\r\nPetSizePercent=" + PetSizePercent + "\r\n");
             t.Append("SigFreq=" + SigFreq + "\r\n");
+            t.Append("Routine=" + b(Routine) + "\r\nRoutineTalk=" + b(RoutineTalk) + "\r\nScheduleReact=" + b(ScheduleReact) + "\r\n");
             t.Append("FixedX=" + FixedX.ToString("R", CultureInfo.InvariantCulture) + "\r\nFixedY=" + FixedY.ToString("R", CultureInfo.InvariantCulture) + "\r\n");
             try { Directory.CreateDirectory(Paths.Dir); File.WriteAllText(FilePath, t.ToString(), new UTF8Encoding(true)); return true; }
             catch { return false; }

@@ -42,16 +42,20 @@ bugi.exe --note-test <폴더>            실제 메모 창(쓰기·서식·저�
 bugi.exe --alert-test <폴더> [문구]    알림 부기를 실제 화면에 띄워 캡처 (alert_screen.png, alert_render.png)
 bugi.exe --note-shots <폴더>           README 스크린캡처 일괄 생성 (alert · notice · chat · note · library · menu · settings*.png)
 bugi.exe --chat-live <폴더>            실제 Ollama 로 말투 품질·대화 흐름·기억·선톡 점검 (Ollama 필요)
+bugi.exe --scene-live <폴더> [모델]    실제 AI 로 하루 일과·일정 장면 한마디와 일정 제목 분류 점검, 화면 없음 (scenelive_result.txt)
+bugi.exe --clock HH:mm                 (실행 시) 하루 일과를 그 시각인 것처럼 보기 — 시간대 동작·한마디 확인용
 ```
 
 ## 로컬 연동 API · CLI (`src/ApiServer.cs`)
 - 트레이 실행 중 `http://127.0.0.1:19480`(`%AppData%\부기\부기_api.json` 에 포트·PID 기록, `부기_설정.ini` `[연동]` `ApiOn=1`, `ApiPort=19480`)으로 로컬 앱 및 브라우저 확장(`*-extension://`) 요청을 받는다(일반 웹 `Origin` 은 `403`).
-- 엔드포인트: `GET /api/health`, `POST/GET/DELETE /api/alert`, `GET/POST/PATCH/DELETE /api/notes`, `POST /api/notes/{id}/remind`, `GET /api/pet/actions`, `POST /api/pet/action`, `POST /api/chat`.
+- 엔드포인트: `GET /api/health`, `POST/GET/DELETE /api/alert`, `GET/POST/PATCH/DELETE /api/notes`, `POST /api/notes/{id}/remind`, `GET /api/pet/actions`, `POST /api/pet/action`, `POST /api/chat`, `PUT/GET/DELETE /api/schedule`.
+- `PUT /api/schedule`: M-DeskCal(`src/DeskCal.App/BugiSchedule.cs`)이 오늘·내일 일정·할 일을 보낸다(반복 일정은 M-DeskCal 이 펼침, 본문은 보내지 않음, 제목은 사용자가 끄거나 내용 잠금이면 빈 글). 받은 일정은 `%AppData%\부기\부기_일정.json` 에 두고 `DELETE` 로 지운다. 형식이 바뀌면 두 저장소를 함께 고치고 `--selftest`(환경 변수 `BUGI_SCHEDULE_SAMPLE` 에 M-DeskCal `--snapshot` 이 남긴 `bugi-schedule.json`)로 맞물림을 점검한다.
 - CLI 전달: `bugi.exe --alert | --note | --action | --chat` 으로 실행 중인 부기에게 전달 후 즉시 종료.
 
 ## 주요 파일 구성 (`src/`)
 - **캐릭터·렌더링**: `Rig.cs`(부기 규격 부위별 그리기) · `RigBukangyee.cs`(부캉이) · `RigOutfits.cs`(근무복 6종·아이템 3종) · `RigProps.cs`(응용동작 소품) · `Guide.cs`(가이드북 전용색상·자동 점검) · `SpecTools.cs` · `LogoArt.cs`/`LogoData.cs` · `Art.cs`
 - **행동·동작**: `Pet.cs` · `PetFeatures.cs` · `PetPoses.cs` · `PetRender.cs` · `PetSkits.cs`(가이드북 응용동작 14종) · `PetSignature.cs`(캐릭터별 시그니처 기술) · `PetSecrets.cs`(숨은 반응·부딪힘) · `PetWindow.cs`
+- **하루 일과·일정**: `DailyRoutine.cs`(일과 구간 · 동작 비중 · 시간대 한마디) · `Schedule.cs`(M-DeskCal 일정 받기 · 분류) · `DayDirector.cs`(장면 짜기 · 보여 주기 · AI 한마디 미리 만들기) · `PetDaily.cs`(장면 몸짓 · 꾸벅꾸벅 · 가방 메기) · `DevToolsRoutine.cs`
 - **알림·초과근무**: `AlertPet.cs`(2배 큰 부기 네온 알림) · `Notice.cs`(정각 알림 카드·화면 가장자리 빛) · `AlarmComposer.cs` · `Overtime.cs` · `OvertimeUI.cs`
 - **바탕화면 메모**: `NoteModel.cs` · `NoteStore.cs` · `NoteContent.cs` · `NoteEditor.cs` · `NoteLayout.cs` · `NoteWindow.cs` · `NoteManager.cs` · `NoteForms.cs`(`NoteLibraryView` 공용 라이브러리 · 기록 · 알림) · `NoteReminders.cs` · `MarkdownEditing.cs` · `MarkdownInline.cs`
 - **AI 대화**: `ChatOptions.cs` · `ChatClient.cs`(Ollama 스트리밍) · `ExaoneClient.cs`(EXAONE API · DPAPI 키 암호화) · `OllamaSetup.cs`(자동 설치·업데이트·디지털 서명·여유 공간 확인) · `ChatPersona.cs` · `ChatModes.cs` · `ChatController.cs` · `PetChat.cs` · `ChatInput.cs` · `ChatHotkey.cs` · `ChatDiaryForm.cs` · `ChatMemoryForm.cs` · `ChatSound.cs` · `ChatJson.cs`

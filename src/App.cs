@@ -111,6 +111,7 @@ namespace Bugi
         internal ChatController Chat;
         internal OvertimeState Overtime;   // 초과근무 알림(부기_초과근무.ini)
         internal ApiServer Api;            // 로컬 외부 연동 API 서버 (127.0.0.1)
+        internal DayDirector Day;          // 하루 일과·M-DeskCal 일정 장면
 
         internal void StartApi()
         {
@@ -122,7 +123,9 @@ namespace Bugi
         {
             Settings = Settings.Load();
             Overtime = OvertimeState.Load();
+            ScheduleStore.Load();
             Chat = new ChatController(this);
+            Day = new DayDirector(this);
             RefreshAreas();
             int[] roster = ParseRoster(Settings.Roster);
             TrayIconImage = CharacterArt.MakeIcon(roster.Length > 0 ? roster[0] : rng.Next(CharacterArt.Count));
@@ -337,7 +340,8 @@ namespace Bugi
                     });
                 }
             };
-            var restList = new List<string[]> { new[] { Loc.T("앉아서 쉬기"), "sit" }, new[] { Loc.T("잠자기"), "sleep" }, new[] { Loc.T("멍때리기"), "daydream" }, new[] { Loc.T("기지개"), "stretch" }, new[] { Loc.T("누워서 쉬기"), "lie" } };
+            var restList = new List<string[]> { new[] { Loc.T("앉아서 쉬기"), "sit" }, new[] { Loc.T("잠자기"), "sleep" }, new[] { Loc.T("멍때리기"), "daydream" }, new[] { Loc.T("기지개"), "stretch" }, new[] { Loc.T("누워서 쉬기"), "lie" }, new[] { Loc.T("꾸벅꾸벅 졸기"), "doze" } };
+            if (cid != 1) restList.Add(new[] { Loc.T("퇴근 가방 메기"), "packup" });
             if (cid != 0) { restList.Add(new[] { Loc.T("셀카 찍기"), "selfie" }); restList.Add(new[] { Loc.T("선글라스 두둥"), "cool" }); }
             var rest = new ToolStripMenuItem(Loc.T("쉬는 모습")); fill(rest, restList.ToArray(), cid == 1 || cid < 0 ? -1 : 0);
             var idleList = new List<string[]> { new[] { Loc.T("머리 긁적"), "scratch" }, new[] { Loc.T("팔짱"), "cross" }, new[] { Loc.T("안녕! 인사"), "wave" } };
@@ -995,6 +999,7 @@ namespace Bugi
             paused = locked || saver;
             if (was && !paused) lastTick = Now;
             RefreshAreas();
+            try { Day.Tick(now); } catch (Exception error) { FeatureLog.Write(error); }
             if (paused || hidden) return;
             double idle = Native.IdleSeconds();
             if (Settings.NapOn && idle >= Settings.NapMinutes * 60.0)

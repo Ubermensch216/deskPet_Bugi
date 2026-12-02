@@ -258,7 +258,7 @@ namespace Bugi
             if (State != PetState.Walk) return;
             if (IsStarving) { SetState(PetState.Pause, w); return; }
             if (StateT > stateDur) { SetState(PetState.Pause, w); return; }
-            MoveHoriz(w, dt, WalkSpeed * FriendData.Current.HungerSpeedScale);
+            MoveHoriz(w, dt, WalkSpeed * FriendData.Current.HungerSpeedScale * DailyRoutine.WalkScale);
         }
 
         private void MoveHoriz(IWorld w, double dt, double speed)

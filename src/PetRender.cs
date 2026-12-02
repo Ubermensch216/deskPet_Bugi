@@ -178,7 +178,7 @@ namespace Bugi
                 // 근무복 종류와 아이템(가이드북 p18·p20). 설정을 끄고 동작만 보는 중이면 기본 조끼를 입는다.
                 var po = PlayOptions.Current; Pose q = L.Pose;
                 q.OutfitKind = po.Outfit ? (int)po.OutfitStyle : 0;
-                q.Bag = po.AccBag; q.Visor = po.AccVisor && !q.Hat; q.Sunglasses = po.AccSunglasses && !q.Shades;
+                q.Bag = po.AccBag || ShowsRoutineBag; q.Visor = po.AccVisor && !q.Hat; q.Sunglasses = po.AccSunglasses && !q.Shades;
                 if (q.Outfit && q.OutfitKind == (int)OutfitStyle.Safety) { q.Helmet = true; q.GlassDrop = Math.Max(q.GlassDrop, 1f); q.Visor = false; q.Hat = false; }
             }
             if (L.Pose.Outfit) L.Pose.CardSwing += F(-L.Pose.Lean * .8 + Math.Sin(animT * 2.4) * 1.6);   // 명찰은 몸이 기울면 반대로 흔들린다
@@ -222,6 +222,14 @@ namespace Bugi
                 case RestPose.Skit:
                     // 가이드북 응용동작(p27~36)
                     SkitPose(P, ref L, skit, t, extraDuration);
+                    break;
+                case RestPose.Doze:
+                    // 서서 꾸벅꾸벅(하루 일과: 점심 먹고 졸린 오후 · 새벽)
+                    DozePose(P, t);
+                    break;
+                case RestPose.PackUp:
+                    // 퇴근 가방 메기(하루 일과: 퇴근 30분 전) — 크로스백은 가이드북 p20 아이템
+                    PackUpPose(P, ref L, t);
                     break;
                 case RestPose.Selfie:
                     SelfiePose(P, t); L.Decor |= Decor.Tool;

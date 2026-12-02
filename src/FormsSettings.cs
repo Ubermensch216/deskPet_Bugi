@@ -240,7 +240,7 @@ namespace Bugi
         private CheckBox cOutfit, cAccBag, cAccVisor, cAccShades;
         private Button bLess, bMore; private Label countLabel;   // 선택한 캐릭터의 마릿수 −/+
         // 행동 (움직임 · 반응 · 생활)
-        private ToggleTile cWalls, cCeiling, cWindows, cFull, cIdle, cShortRest, cFocus, cWork, cPinned, cSecrets, cHungerCry, cAffinity;
+        private ToggleTile cWalls, cCeiling, cWindows, cFull, cIdle, cShortRest, cFocus, cWork, cPinned, cSecrets, cHungerCry, cAffinity, cRoutine, cRoutineTalk, cSchedule;
         private NumericUpDown nSpeed, nFall, nSlide, nDelay, nHunger;
         private ChoiceStrip clickMode, cursorMode;
         private RoundCard lifeCard; private Label lifeSummary, lifeDetail, satietyNum, secretCount; private MeterBar satietyBar; private FlatButton snackButton;
@@ -263,7 +263,7 @@ namespace Bugi
         private SubTabs memoTabs; private FlowLayoutPanel memoFlow; private NoteLibraryView memoLibrary;
         private ChoiceStrip noteColor, noteSize; private Label noteInfo;
         // AI 대화
-        private ChoiceStrip cMode; private HotkeyBox hkBox; private CheckBox cChat, cChatKey, cChatSound, cChatProactive, cChatMemory, cChatChips, cChatDiary; private TextBox tChatModel, tChatUrl, tExaKey; private ComboBox cProvider, cExaEffort; private FlowLayoutPanel rowExa; private Label noteExa; private string[] chatStash = new string[4]; private int providerShown; private NumericUpDown nProactive; private Label chatProbe;
+        private ChoiceStrip cMode; private HotkeyBox hkBox; private CheckBox cChat, cChatKey, cChatSound, cChatProactive, cChatMemory, cChatChips, cChatDiary, cChatScene, cChatSchedCloud; private TextBox tChatModel, tChatUrl, tExaKey; private ComboBox cProvider, cExaEffort; private FlowLayoutPanel rowExa; private Label noteExa; private string[] chatStash = new string[4]; private int providerShown; private NumericUpDown nProactive; private Label chatProbe;
         private FlatButton bChatSetup, bChatSetupCancel; private ProgressBar chatSetupBar; private ChatRequest setupHandle;
 
         public SettingsForm(App app, int page = -1)
@@ -681,7 +681,7 @@ namespace Bugi
             cIdle = Tile(r2, FlatIcon.Zzz, Loc.T("혼자 쉬기"), o.Idle, Loc.T("혼자 앉아서 쉬어요.\n(앉기 · 잠자기 · 멍때리기 · 기지개 · 곡괭이질 · 검색 · ★ 시그니처)"));
             cShortRest = Tile(r2, FlatIcon.Hourglass, Loc.T("짧게 앉기"), o.ShortRest, Loc.T("앉아있는 시간을 줄여요. (6~11초)"));
             cFocus = Tile(r2, FlatIcon.Moon, Loc.T("얌전 모드"), o.Focus, Loc.T("바닥에만 머물고 도망가지 않아요.\n벽 · 천장 · 창 타기와 ★ 시그니처 자동 재생이 멈춰요."));
-            cWork = Tile(r2, FlatIcon.Briefcase, Loc.T("평일 얌전"), o.WorkFocus, Loc.T("평일 09:00~18:00에는 자동으로 얌전 모드예요."));
+            cWork = Tile(r2, FlatIcon.Briefcase, Loc.T("평일 얌전"), o.WorkFocus, Loc.T("평일 근무시간에는 자동으로 얌전 모드예요.\n(초과근무 알림의 기본 근무 시작 ~ 퇴근 알림 시각)"));
             cPinned = Tile(r2, FlatIcon.Pin, Loc.T("위치 고정"), o.PositionFixed, Loc.T("친구 위치를 고정해요. (마우스로 옮길 수는 있어요)"));
 
             // ④ 속도
@@ -730,6 +730,13 @@ namespace Bugi
             string hungerTip = Loc.T("간식 없이 배고파지기까지 (분)\n0분이면 항상 우는 표정이에요.");
             tips.SetToolTip(hib, hungerTip); tips.SetToolTip(nHunger, hungerTip);
             r6.Controls.Add(hib); r6.Controls.Add(nHunger); r6.Controls.Add(minL);
+
+            // ⑦-2 하루 일과 · 일정
+            var rDay = RailRow(f, FlatIcon.Clock, Loc.T("하루 일과 · 일정\n출근 · 점심 · 퇴근 시각은 알림 쪽 설정을 따라요."), 56);
+            cRoutine = Tile(rDay, FlatIcon.Briefcase, Loc.T("일과 따라 하기"), o.Routine, Loc.T("직장인 하루에 맞춰 움직여요.\n출근 인사 · 오전 분주 · 점심 뒤 꾸벅꾸벅 · 퇴근 전 가방 챙기기 · 야근 토닥토닥"));
+            cRoutineTalk = Tile(rDay, FlatIcon.Chat, Loc.T("시간대 한마디"), o.RoutineTalk, Loc.T("시간대가 바뀔 때와 쉬는 동안 가끔 한마디 해요."));
+            cSchedule = Tile(rDay, FlatIcon.BellClock, Loc.T("일정 반응"), o.ScheduleReact, Loc.T("M-DeskCal 에 등록한 일정에 맞춰 말하고 움직여요.\n(아침 브리핑 · 30분 전 · 시작 · 끝난 뒤 · 퇴근 전 내일 일정)\nM-DeskCal 설정에서 '부기에게 오늘 일정 알려 주기'를 켜 주세요."));
+            cRoutine.CheckedChanged += delegate { cRoutineTalk.Enabled = cRoutine.Checked; }; cRoutineTalk.Enabled = cRoutine.Checked;
 
             // ⑧ 숨은 반응: 켜기 + 도감 칸 세 개
             var r7 = RailRow(f, FlatIcon.Question, Loc.T("숨은 반응"), 56);
@@ -1174,7 +1181,10 @@ namespace Bugi
             c12.Controls.Add(IconBtn(FlatIcon.OpenOut, Loc.T("일기장 열기"), delegate { new ChatDiaryForm(app.TrayIconImage).ShowDialog(this); }));
             grid.Controls.Add(c00, 0, 0); grid.Controls.Add(c10, 1, 0);
             grid.Controls.Add(c01, 0, 1); grid.Controls.Add(c11, 1, 1);
+            var c03 = cell(); cChatScene = IconCheck(c03, FlatIcon.Bulb, Loc.T("일과 · 일정 연출"), o.SceneAi, Loc.T("하루 일과와 M-DeskCal 일정 장면에서 할 말과 몸짓을 AI 가 골라요.\n끄거나 AI 가 대답하지 않으면 정해 둔 말을 해요.\n고를 수 있는 몸짓은 가이드북 응용동작뿐이에요."));
+            var c13 = cell(); cChatSchedCloud = IconCheck(c13, FlatIcon.Globe, Loc.T("EXAONE 에 일정 제목 보내기"), o.ScheduleCloud, Loc.T("EXAONE(외부 서비스)을 쓸 때 일정 제목도 보내요.\n끄면 시각과 분류(회의 · 발표 …)만 보내요. 일정 내용은 언제나 보내지 않아요.\n로컬 Ollama 에는 상관없이 제목을 써요."));
             grid.Controls.Add(c02, 0, 2); grid.Controls.Add(c12, 1, 2);
+            grid.Controls.Add(c03, 0, 3); grid.Controls.Add(c13, 1, 3);
             c.Controls.Add(grid);
             return page;
         }
@@ -1340,6 +1350,7 @@ namespace Bugi
             o.SigFreq = sigFreq.SelectedIndex;
             o.Walls = cWalls.Checked; o.Ceiling = cCeiling.Checked; o.Windows = cWindows.Checked; o.Fullscreen = cFull.Checked;
             o.Idle = cIdle.Checked; o.ShortRest = cShortRest.Checked; o.Focus = cFocus.Checked; o.WorkFocus = cWork.Checked; o.PositionFixed = cPinned.Checked;
+            o.Routine = cRoutine.Checked; o.RoutineTalk = cRoutineTalk.Checked; o.ScheduleReact = cSchedule.Checked;
             o.Speed = (double)nSpeed.Value; o.FallSpeed = (double)nFall.Value; o.SlideSpeed = (double)nSlide.Value;
             o.ClickMode = (ClickReaction)Math.Max(0, clickMode.SelectedIndex);
             o.Escape = cursorMode.SelectedIndex == 0; o.Follow = cursorMode.SelectedIndex == 1; o.EscapeDelay = (double)nDelay.Value; o.Secrets = cSecrets.Checked;
@@ -1369,7 +1380,7 @@ namespace Bugi
 
             var chat = ChatOptions.Current;
             chat.Enabled = cChat.Checked; FillChatConnection(chat);
-            chat.Mode = Math.Max(0, cMode.SelectedIndex); chat.Hotkey = cChatKey.Checked; chat.HotkeyMods = hkBox.Mods; chat.HotkeyKey = hkBox.Key; chat.Sound = cChatSound.Checked; chat.Proactive = cChatProactive.Checked; chat.ProactiveMinutes = (int)nProactive.Value; chat.Memory = cChatMemory.Checked; chat.Chips = cChatChips.Checked; chat.Diary = cChatDiary.Checked;
+            chat.Mode = Math.Max(0, cMode.SelectedIndex); chat.Hotkey = cChatKey.Checked; chat.HotkeyMods = hkBox.Mods; chat.HotkeyKey = hkBox.Key; chat.Sound = cChatSound.Checked; chat.Proactive = cChatProactive.Checked; chat.ProactiveMinutes = (int)nProactive.Value; chat.Memory = cChatMemory.Checked; chat.Chips = cChatChips.Checked; chat.Diary = cChatDiary.Checked; chat.SceneAi = cChatScene.Checked; chat.ScheduleCloud = cChatSchedCloud.Checked;
 
             app.OnSettingsChanged();
             if (resized) app.ApplyCharacterSize();

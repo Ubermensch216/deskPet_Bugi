@@ -317,6 +317,8 @@ namespace Bugi
         {
             DateTime n = DateTime.Now; bool weekday = n.DayOfWeek != DayOfWeek.Saturday && n.DayOfWeek != DayOfWeek.Sunday;
             if (FriendData.Current.Satiety <= 30) return Loc.T("네가 출출해서 간식이 먹고 싶어");
+            // 하루 일과를 따라 하면 시각 대신 일과 구간·다가오는 일정으로 상황을 알려 준다
+            if (DailyRoutine.Applies && (ScheduleStore.Next(DailyRoutine.Now, 90) != null || rng.NextDouble() < .7)) return DailyRoutine.ProactiveReason(DailyRoutine.Now);
             if (n.Hour >= 23 || n.Hour < 5) return Loc.T("사용자가 밤늦게까지 안 자고 있어");
             if (n.Hour == 11 || n.Hour == 12) return Loc.T("점심시간 무렵이야");
             if (weekday && n.Hour >= 17 && n.Hour < 19) return Loc.T("퇴근할 시간이 다가와");

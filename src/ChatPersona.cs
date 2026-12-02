@@ -229,6 +229,8 @@ namespace Bugi
                 case ChatMood.Sleepy: return en ? "Sleepy" : "졸림"; case ChatMood.Pout: return en ? "Pout" : "삐짐"; case ChatMood.Hungry: return en ? "Hungry" : "배고픔";
                 case ChatMood.Greet: return en ? "Greet" : "인사"; case ChatMood.Laugh: return en ? "Laugh" : "웃음"; case ChatMood.Love: return en ? "Love" : "사랑"; case ChatMood.Cheer: return en ? "Cheer" : "응원";
                 case ChatMood.Praise: return en ? "Praise" : "칭찬"; case ChatMood.Comfort: return en ? "Comfort" : "위로"; case ChatMood.Proud: return en ? "Proud" : "뿌듯"; case ChatMood.Blank: return en ? "Blank" : "멍";
+                // 장면(하루 일과·일정)에서만 고르게 하는 화제 감정
+                case ChatMood.Busy: return en ? "Busy" : "바쁨"; case ChatMood.Travel: return en ? "Travel" : "여행"; case ChatMood.Explain: return en ? "Explain" : "설명";
                 default: return en ? "Think" : "생각";
             }
         }
@@ -274,6 +276,7 @@ namespace Bugi
             int sat = (int)Math.Floor(d.Satiety);
             b.Append("- " + (sat <= 5 ? "너무 배고파서 기운이 하나도 없고 꼼짝도 못 하겠어." : sat <= 10 ? "배가 너무 고파서 힘이 없고 걸음도 느려." : sat <= 20 ? "배가 많이 고파서 간식 이야기를 자꾸 꺼내." : sat <= 50 ? "조금 출출해." : "배는 부른 편이야.") + "\n");
             if (PlayOptions.Current.Outfit) b.Append("- 지금 " + PlayOptions.Current.OutfitName + " 근무복을 입고 있어.\n");
+            DayContext(b, now, "- 사용자의 지금 하루: ", "- 사용자의 다가오는 일정: ");
             if (ChatOptions.Current.Memory && ChatMemory.Facts.Count > 0)
             {
                 b.Append("\n[네가 기억하는 사용자 이야기]\n");
@@ -347,6 +350,7 @@ namespace Bugi
             int sat = (int)Math.Floor(d.Satiety);
             b.Append("- " + (sat <= 5 ? "You're starving and so exhausted you can barely move." : sat <= 10 ? "You're very hungry and feel weak and sluggish." : sat <= 20 ? "You're very hungry and keep bringing up snacks." : sat <= 50 ? "You're a little peckish." : "You're pretty full.") + "\n");
             if (PlayOptions.Current.Outfit) b.Append("- You're wearing the " + PlayOptions.Current.OutfitName + " work uniform right now.\n");
+            DayContext(b, now, "- The user's day right now: ", "- Coming up on the user's calendar: ");
             if (ChatOptions.Current.Memory && ChatMemory.Facts.Count > 0)
             {
                 b.Append("\n[What you remember about the user]\n");
@@ -490,6 +494,56 @@ namespace Bugi
         internal static ChatMessage ProactivePrompt(string reason)
         {
             return new ChatMessage("user", Loc.TF("(상황: {0} — 네가 먼저 사용자에게 가볍게 한마디 건네 줘. 질문 하나면 좋아.)", reason));
+        }
+
+        /// <summary>
+        /// 하루 일과 구간과 다가오는 일정을 [지금 상태]에 한 줄씩 적는다(거친 단계라 프롬프트가 자주 바뀌지 않는다).
+        /// 일정 제목은 M-DeskCal 이 공유를 허락했고, EXAONE(외부)이면 따로 허락했을 때만 들어간다.
+        /// </summary>
+        private static void DayContext(StringBuilder b, DateTime now, string phaseHead, string nextHead)
+        {
+            if (DailyRoutine.Applies) b.Append(phaseHead + DailyRoutine.Describe(DailyRoutine.Current) + ".\n");
+            if (DailyRoutine.Live && ScheduleStore.Enabled && ScheduleStore.HasData)
+            {
+                string next = ScheduleStore.NextLine(now, 180);
+                if (next != null) b.Append(nextHead + next + ".\n");
+            }
+        }
+
+        /// <summary>하루 일과·일정 장면에서 부기가 건넬 한마디를 만드는 요청. 감정은 장면에 어울리는 것(moods) 중에서만 고르게 한다.</summary>
+        internal static List<ChatMessage> ScenePrompt(string situation, ChatMood[] moods, DateTime now, int charId)
+        {
+            var ms = (moods ?? new ChatMood[0]).Select(TagOf).Distinct().ToArray();
+            string tags = string.Join(" · ", ms), first = ms.Length > 0 ? ms[0] : TagOf(ChatMood.Joy);
+            string ask = Loc.IsEn
+                ? "(Scene: " + situation + " — say one short thing to the user that fits this moment. Reply with exactly one line in the form [Mood] line, with the mood in square brackets, e.g. \"[" + first + "] ...\". Pick the mood from " + tags + " only. Under 90 characters; no question needed.)"
+                : "(장면: " + situation + " — 지금 이 순간에 어울리는 짧은 한마디를 \"[감정] 대사\" 한 줄로 해 줘(예: \"[" + first + "] ...\"). 감정은 " + tags + " 중에서만 골라. 40자 안쪽, 질문은 안 해도 돼.)";
+            return new List<ChatMessage> { new ChatMessage("system", SystemPrompt(now, charId)), new ChatMessage("user", ask) };
+        }
+
+        /// <summary>규칙으로 나누지 못한 일정 제목을 분류해 달라는 요청(제목만 보내고 본문은 보내지 않는다).</summary>
+        internal static List<ChatMessage> ClassifyRequest(IList<string> titles)
+        {
+            var b = new StringBuilder();
+            for (int i = 0; i < titles.Count; i++) b.Append(i + 1).Append(". ").Append(titles[i]).Append('\n');
+            string sys = Loc.IsEn
+                ? "Classify each calendar title below. Answer one line per title as 'number: category' and nothing else. Categories: Meeting, Present, Deadline, Outside, Meal, Dinner, Training, Interview, Hospital, Leave, Birthday, Workout, Personal, Other."
+                : "아래 일정 제목을 하나씩 분류해. 제목마다 '번호: 분류' 한 줄로만 답하고 다른 말은 쓰지 마. 분류: 회의, 발표, 마감, 외근, 식사, 회식, 교육, 면접, 병원, 휴가, 생일, 운동, 개인, 기타";
+            return new List<ChatMessage> { new ChatMessage("system", sys), new ChatMessage("user", b.ToString()) };
+        }
+
+        /// <summary>분류 답("1: 회의")을 읽는다. 모르면 Other.</summary>
+        internal static SchedKind[] ParseClassify(string reply, int count)
+        {
+            var result = new SchedKind[count];
+            foreach (string raw in (reply ?? "").Split('\n'))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(raw.Trim(), @"^\D*?(\d+)\s*[\.:)：\-]\s*(.+)$");
+                int n;
+                if (!m.Success || !int.TryParse(m.Groups[1].Value, out n) || n < 1 || n > count) continue;
+                result[n - 1] = ScheduleStore.KindFromName(m.Groups[2].Value);
+            }
+            return result;
         }
 
         /// <summary>부기가 먼저 말을 거는 상황 안내 메시지인가(기억·일기로 정리할 때 건너뛴다).</summary>

@@ -39,7 +39,7 @@ namespace Bugi
 
         private void DelayIdle(IWorld w)
         {
-            nextIdle = w.Now + (IsWeakHungry ? 9 + w.Rng.NextDouble() * 9 : 20 + w.Rng.NextDouble() * 30);
+            nextIdle = w.Now + (IsWeakHungry ? 9 + w.Rng.NextDouble() * 9 : (20 + w.Rng.NextDouble() * 30) * DailyRoutine.IdleScale);
             nextClimb = Math.Max(nextClimb, w.Now + 15);
         }
 
@@ -242,6 +242,8 @@ namespace Bugi
             if (kind.StartsWith("skit:")) { Skit sk; if (Enum.TryParse(kind.Substring(5), out sk)) BeginSkit(w, sk); }
             if (kind == "mine") BeginRestPose(w, RestPose.Mine, 10);
             if (kind == "search") BeginRestPose(w, RestPose.Search, 10);
+            if (kind == "doze") BeginRestPose(w, RestPose.Doze, 14);
+            if (kind == "packup") BeginRestPose(w, Art.Id == 1 ? RestPose.Bow : RestPose.PackUp, 5);   // 부캉이는 백팩이 있어 배꼽인사로
             if (kind == "weak_clutch") BeginRestPose(w, RestPose.WeakClutch, 8);
             if (kind == "weak_sob") BeginRestPose(w, RestPose.WeakSob, 6);
             if (kind == "weak_collapse") BeginRestPose(w, RestPose.WeakCollapse, 10);
@@ -323,7 +325,7 @@ namespace Bugi
                     extraDuration = opts.ShortRest ? (focus ? 4 : 6 + w.Rng.NextDouble() * 5) : 20 + w.Rng.NextDouble() * 10;
                     if (IsWeakHungry) BeginWeakRest(w);
                     else if (!focus && FriendData.Current.Hungry) { extraDuration = 2.4 + w.Rng.NextDouble(); SetState(PetState.IdleCry, w); }
-                    else BeginRestPose(w, ChooseRestPose(w), extraDuration);
+                    else if (!BeginRoutineRest(w, extraDuration)) BeginRestPose(w, ChooseRestPose(w), extraDuration);
                     DelayIdle(w);
                 }
                 if (!focus && opts.Windows && !IsWeakHungry && State == PetState.Walk && SupportWindow == IntPtr.Zero && w.Now > nextClimb)
@@ -494,7 +496,7 @@ namespace Bugi
         internal double FeatureJitterX { get { return lookJitterX; } }
 
         // ───── 쉬는 자세: 앉기 · 잠자기 · 멍때리기 · 기지개 ─────
-        internal enum RestPose { Sit, Sleep, Daydream, Stretch, Lie, Mine, Search, WeakClutch, WeakSob, WeakCollapse, WeakGaze, Skit, Selfie, Cool, Guide, Bow, IdCard, Flag }
+        internal enum RestPose { Sit, Sleep, Daydream, Stretch, Lie, Mine, Search, WeakClutch, WeakSob, WeakCollapse, WeakGaze, Skit, Selfie, Cool, Guide, Bow, IdCard, Flag, Doze, PackUp }
         internal RestPose restPose = RestPose.Sit;
         private RestPose lastRestPose = RestPose.Sit;
 
@@ -569,6 +571,8 @@ namespace Bugi
                 case RestPose.Skit: extraDuration = SkitSeconds(skit); break;
                 case RestPose.Mine: extraDuration = Math.Max(6.8, Math.Min(14, baseSeconds * .8)); break;
                 case RestPose.Search: extraDuration = Math.Max(8, Math.Min(16, baseSeconds * .8)); break;
+                case RestPose.Doze: extraDuration = Math.Max(6.8, Math.Min(13.6, baseSeconds * .5)); break;   // 꾸벅 2~4번
+                case RestPose.PackUp: extraDuration = 5.2; if (DailyRoutine.Applies) DailyRoutine.BagOn = true; break;
                 default: extraDuration = baseSeconds; break;
             }
             SetState(PetState.Resting, w);

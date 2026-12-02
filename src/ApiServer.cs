@@ -54,7 +54,7 @@ namespace Bugi
             "sit", "lie", "sleep", "daydream", "stretch", "mine", "search",
             "scratch", "cross", "wave", "guide", "bow", "selfie", "cool",
             "idcard", "flag", "cry", "weep", "hop", "slide", "angry",
-            "dizzy", "fall", "wall", "walldown", "ceiling", "window"
+            "dizzy", "fall", "wall", "walldown", "ceiling", "window", "doze", "packup"
         };
 
         internal ApiServer(App app)
@@ -341,6 +341,14 @@ namespace Bugi
                 if (path == "/api/pet/action" && method == "POST")
                     return HandlePetAction(payload, out status);
 
+                // 5) M-DeskCal 일정 (/api/schedule)
+                if (path == "/api/schedule")
+                {
+                    if (method == "PUT" || method == "POST") return HandleScheduleSet(payload, out status);
+                    if (method == "GET") return HandleScheduleGet();
+                    if (method == "DELETE") return HandleScheduleClear();
+                }
+
                 // 4) AI 채팅 (/api/chat)
                 if (path == "/api/chat" && method == "POST")
                     return HandleChat(payload, out status);
@@ -373,9 +381,52 @@ namespace Bugi
                 b.Append(",\"chatEnabled\":").Append(ChatOptions.Current.Enabled ? "true" : "false");
                 b.Append(",\"chatProvider\":").Append(Json.Quote(ChatOptions.Current.IsExaone ? "exaone" : "ollama"));
                 b.Append(",\"chatModel\":").Append(Json.Quote(ChatOptions.Current.ActiveModel));
+                b.Append(",\"phase\":").Append(Json.Quote(DailyRoutine.Current.ToString()));
+                b.Append(",\"scheduleEnabled\":").Append(ScheduleStore.Enabled ? "true" : "false");
                 b.Append('}');
                 return b.ToString();
             });
+        }
+
+        // ───────── 5. M-DeskCal 일정 (/api/schedule) ─────────
+
+        private string HandleScheduleSet(object payload, out int status)
+        {
+            int count = 0; string err = null;
+            string result = RunOnUi(() =>
+            {
+                err = ScheduleStore.Apply(payload, DateTime.Now, out count);
+                if (err == null) ScheduleStore.Save();
+                return "";
+            });
+            if (err != null) { status = 400; return "{\"ok\":false,\"error\":" + Json.Quote(err) + "}"; }
+            status = 200;
+            return "{\"ok\":true,\"count\":" + count.ToString(CultureInfo.InvariantCulture) + ",\"enabled\":" + (ScheduleStore.Enabled ? "true" : "false") + "}";
+        }
+
+        private string HandleScheduleGet()
+        {
+            return RunOnUi(() =>
+            {
+                DateTime now = DailyRoutine.Now;
+                var today = ScheduleStore.On(now);
+                var next = ScheduleStore.Next(now, 24 * 60);
+                var b = new StringBuilder("{\"ok\":true");
+                b.Append(",\"enabled\":").Append(ScheduleStore.Enabled ? "true" : "false");
+                b.Append(",\"received\":").Append(ScheduleStore.HasData ? Json.Quote(ScheduleStore.ReceivedAt.ToString("s", CultureInfo.InvariantCulture)) : "null");
+                b.Append(",\"phase\":").Append(Json.Quote(DailyRoutine.Current.ToString()));
+                b.Append(",\"quiet\":").Append(DailyRoutine.Quiet ? "true" : "false");
+                b.Append(",\"today\":").Append(today.Count.ToString(CultureInfo.InvariantCulture));
+                b.Append(",\"openTodos\":").Append(ScheduleStore.OpenTodos(now).ToString(CultureInfo.InvariantCulture));
+                if (next != null) b.Append(",\"next\":{\"start\":").Append(Json.Quote(next.TimeText)).Append(",\"category\":").Append(Json.Quote(next.Kind.ToString())).Append('}');
+                b.Append('}');
+                return b.ToString();
+            });
+        }
+
+        private string HandleScheduleClear()
+        {
+            return RunOnUi(() => { ScheduleStore.Clear(); return "{\"ok\":true}"; });
         }
 
         // ───────── 1. 부기 알림 (/api/alert) ─────────
