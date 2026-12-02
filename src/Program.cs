@@ -125,6 +125,8 @@ namespace Bugi
         internal static void RenderSheet(string dir, float scale)
         {
             Directory.CreateDirectory(dir);
+            // 점검 중의 간식·숨은 반응은 기록을 저장한다. 저장 위치를 돌리지 않으면 사용자의 실제 친밀도가 덮어써진다.
+            Paths.StorageOverride = Path.Combine(dir, "data");
             CharacterArt.Reset(scale);
             PlayOptions.Current = new PlayOptions();
             DesktopSurfaces.TestProvider = () => new List<SurfaceWindow>(); DesktopSurfaces.TestMouse = () => new Point(-9999, -9999);

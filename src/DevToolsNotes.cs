@@ -110,7 +110,7 @@ namespace Bugi
             var placed = NotePlacement.PlaceNew(NoteSizePreset.Medium, areaA, 0); var placed2 = NotePlacement.PlaceNew(NoteSizePreset.Medium, areaA, 1);
             check(placed.X == (1920 - 320) / 2 && placed2.X == placed.X + 28 && placed2.Y == placed.Y + 28, "새 메모: 가운데, 연달아 28px 씩 비껴서");
             check(NoteGeometry.ForPreset(NoteSizePreset.Medium, 0, 0, "").WithSize(320, 260).Preset == NoteSizePreset.Medium && NoteGeometry.ForPreset(NoteSizePreset.Medium, 0, 0, "").WithSize(333, 260).Preset == NoteSizePreset.Custom, "크기: 규격이면 그 규격, 아니면 Custom");
-            check(StartupNotePolicy.Decide(2, 5) == StartupNoteAction.Nothing && StartupNotePolicy.Decide(0, 5) == StartupNoteAction.OpenMostRecent && StartupNotePolicy.Decide(0, 0) == StartupNoteAction.CreateFirstNote, "시작: 있으면 그대로, 없으면 마지막 메모, 아예 없으면 빈 메모");
+            check(StartupNotePolicy.Decide(2, 5) == StartupNoteAction.Nothing && StartupNotePolicy.Decide(0, 5) == StartupNoteAction.OpenMostRecent && StartupNotePolicy.Decide(0, 0) == StartupNoteAction.Nothing, "시작: 있으면 그대로, 없으면 마지막 메모, 아예 없으면 아무것도 안 띄움");
             var rp2 = new RevisionPolicy(); var gid = Guid.NewGuid(); var nowT = new DateTime(2026, 10, 25, 9, 0, 0);
             check(!rp2.ShouldSnapshot(gid, "", nowT, RevisionReason.Edit) && rp2.ShouldSnapshot(gid, "글", nowT, RevisionReason.Edit), "기록 정책: 빈 글은 안 남기고, 처음엔 남긴다");
             rp2.MarkTaken(gid, nowT); check(!rp2.ShouldSnapshot(gid, "글", nowT.AddMinutes(2), RevisionReason.Edit) && rp2.ShouldSnapshot(gid, "글", nowT.AddMinutes(6), RevisionReason.Edit) && rp2.ShouldSnapshot(gid, "글", nowT.AddSeconds(1), RevisionReason.BulkReplace), "기록 정책: 일반 입력은 5분 간격, 통째 교체는 늘");
@@ -274,6 +274,15 @@ namespace Bugi
             App app = null;
             step("앱 생성(펫 4마리)", () => { app = new App(true); app.Spawn(0); app.Spawn(1); app.Spawn(2); app.Spawn(3); pump(1); });
             step("트레이 메뉴", () => { var m = typeof(App).GetMethod("BuildMenu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); using (var menu = (ContextMenuStrip)m.Invoke(app, new object[] { null })) { var newNote = menu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "새 메모"); if (newNote == null || newNote.HasDropDownItems) throw new Exception("최상위 메뉴에 새 메모 한 줄만 있어야 해요"); if (menu.Items.OfType<ToolStripItem>().Any(i => i.Text == "메모" || i.Text == "메모 라이브러리")) throw new Exception("메모 하위 메뉴·메모 라이브러리가 최상위에 남아 있어요"); } });
+            step("시작: 메모가 하나도 없으면 빈 메모를 띄우지 않는다(다시 켜도)", () =>
+            {
+                for (int run = 1; run <= 2; run++)
+                {
+                    var empty = new NoteManager(app); app.Notes = empty; empty.Start(true); pump(.3);
+                    int opened = empty.OpenWindowCount; empty.Suspend();
+                    if (opened != 0) throw new Exception(run + "번째 실행에 메모 창이 " + opened + "개 떴어요");
+                }
+            });
             step("메모 위젯: 쓰기 · 이어쓰기 · 서식 · 저장 · 다시 열기", () =>
             {
                 var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;

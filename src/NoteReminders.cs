@@ -95,15 +95,17 @@ namespace Bugi
         internal void Forget(Guid noteId) { last.Remove(noteId); }
     }
 
-    internal enum StartupNoteAction { Nothing, OpenMostRecent, CreateFirstNote }
+    internal enum StartupNoteAction { Nothing, OpenMostRecent }
 
-    /// <summary>켤 때 바탕화면에 무엇이 있어야 하는지: 메모가 있으면 그대로, 열린 게 없으면 마지막 메모, 아무것도 없으면 빈 메모 하나.</summary>
+    /// <summary>
+    /// 켤 때 바탕화면에 무엇이 있어야 하는지: 열려 있던 메모가 있으면 그대로, 열린 게 없으면 마지막 메모, 메모가 아예 없으면 아무것도 띄우지 않는다.
+    /// 켤 때는 어떤 경우에도 빈 메모를 만들지 않는다(새 메모는 사용자가 메뉴 · 단축키로 만든다).
+    /// </summary>
     internal static class StartupNotePolicy
     {
         internal static StartupNoteAction Decide(int openWindowCount, int liveNoteCount)
         {
-            if (openWindowCount > 0) return StartupNoteAction.Nothing;
-            return liveNoteCount > 0 ? StartupNoteAction.OpenMostRecent : StartupNoteAction.CreateFirstNote;
+            return openWindowCount == 0 && liveNoteCount > 0 ? StartupNoteAction.OpenMostRecent : StartupNoteAction.Nothing;
         }
     }
 }
