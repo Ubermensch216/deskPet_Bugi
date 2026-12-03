@@ -57,6 +57,13 @@ namespace Bugi
             return true;
         }
 
+        /// <summary>대화 중에 끌려가거나 다른 동작을 한 뒤: 하던 말은 그대로 두고 대화 자세로 돌아온다.</summary>
+        internal void ResumeChat(IWorld w)
+        {
+            if (Phase == ChatPhase.None || State == PetState.Chat) return;
+            ReleaseFeatures(w); SetState(PetState.Chat, w);
+        }
+
         internal void EndChat(IWorld w)
         {
             if (Phase == ChatPhase.None) return;

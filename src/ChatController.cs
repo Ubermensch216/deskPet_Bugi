@@ -13,6 +13,7 @@ namespace Bugi
     /// <summary>
     /// 부기 ↔ 로컬 LLM 대화를 이끄는 곳. 말 걸기(입력칸) → 부기가 생각 → 스트리밍으로 받은 말을 감정 태그와 함께
     /// 부기의 표정·말풍선으로 옮긴다. 대화 상태는 한 번에 한 마리와만 한다.
+    /// 입력칸을 연 대화는 사용자가 Esc 나 X 를 눌러야 끝난다(바깥 클릭·무응답으로는 끝나지 않는다).
     /// </summary>
     internal sealed class ChatController : IDisposable
     {
@@ -25,12 +26,7 @@ namespace Bugi
         private Pet pet; private ChatInput input; private ReplyParser parser; private ChatRequest request;
         private int gen, extractedUpTo;
         private bool streaming, chipsWanted;
-        private double lastActivity, nextProactive = -1, lastWarm = -999, lastTop, clickGraceUntil;
-        private bool mouseWasDown;
-        internal bool TestIgnoreClicks;      // 자동 점검용: 실제 마우스 클릭으로 대화가 끝나지 않게
-
-        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
-        private static bool MouseDown() { try { return GetAsyncKeyState(0x01) < 0 || GetAsyncKeyState(0x02) < 0; } catch { return false; } }
+        private double nextProactive = -1, lastWarm = -999, lastTop;
         private HotkeyWindow hotkey;
         private readonly Random rng = new Random();
 
@@ -64,7 +60,7 @@ namespace Bugi
         // ───────── 시작·끝 ─────────
         internal void Begin(Pet p)
         {
-            var o = ChatOptions.Current; double now = app.Now;
+            var o = ChatOptions.Current;
             if (p == null) return;
             if (!o.Enabled) { Say(p, Loc.T("AI 대화가 꺼져 있어. 설정 → AI 대화에서 켤 수 있어!")); return; }
             if (pet == p && input != null) { input.Focus(); return; }
@@ -78,7 +74,6 @@ namespace Bugi
                 p.ChatSayInstant(mood, hello);
                 StartProbe();
             }
-            lastActivity = now; clickGraceUntil = now + .6; mouseWasDown = MouseDown();
             pet.OnChatChar = ch => ChatSound.Char(ch, pet != null ? pet.Mood : ChatMood.Neutral);
             OpenInput();
         }
@@ -91,8 +86,7 @@ namespace Bugi
             input = new ChatInput(); input.SetCue(ChatMode.Current.Cue);
             input.Submitted += Send;
             input.Cancelled += End;
-            input.Typing += n => { lastActivity = app.Now; if (pet != null) pet.ChatTyping(n); };
-            input.ActivityChanged += delegate { lastActivity = app.Now; };
+            input.Typing += n => { if (pet != null) pet.ChatTyping(n); };
             Point pos = InputPosition();
             input.Show(pos.X, pos.Y);
         }
@@ -108,7 +102,7 @@ namespace Bugi
             pet.ChatSide = side;
             int left = side > 0 ? (int)(pet.X + half + gap) : (int)(pet.X - half - gap - pw);
             left = Math.Max(a.Left + 2, Math.Min(a.Right - pw - 2, left));
-            int bottom = (int)(pet.Y - 6 * s);
+            int bottom = Math.Max(a.Top + input.PillHeight + 2, Math.Min(a.Bottom - 2, (int)(pet.Y - 6 * s)));
             return input.Anchor(left, bottom);
         }
 
@@ -127,7 +121,7 @@ namespace Bugi
         private void Send(string text)
         {
             if (pet == null) return;
-            lastActivity = app.Now;
+            pet.WakeUp(app);                                            // 대화 중에 잠들었으면 깨운다
             if (request != null) request.Abort();
             if (input != null) { input.ClearChips(); input.Echo(text); }
             chipsWanted = false;
@@ -223,14 +217,16 @@ namespace Bugi
             var o = ChatOptions.Current;
             if (pet != null)
             {
-                if (pet.Hidden || pet.State != PetState.Chat || app.AllHidden) { End(); return; }
+                // 부기가 화면에서 사라지면(숨김·전원 끔·내보내기) 대화를 이어 갈 수 없다
+                if (pet.Hidden || app.AllHidden || !app.LiveWindows.Any(w => w.Pet == pet)) { End(); return; }
+                if (pet.State != PetState.Chat)
+                {
+                    // 먼저 건넨 한마디는 다른 동작이 시작되면 거둔다. 사용자가 연 대화는 남기고, 끌기·환호 같은 동작이 끝나면 대화 자세로 돌아온다.
+                    if (input == null) { End(); return; }
+                    if (pet.State == PetState.Walk || pet.State == PetState.Pause) pet.ResumeChat(app);
+                }
                 if (input != null)
                 {
-                    // 대화창(알약·답장 칩) 밖을 누르면 대화를 끝낸다. 말 걸 때의 더블클릭이 바로 닫지 않도록 잠깐은 무시한다.
-                    bool down = MouseDown(), pressed = down && !mouseWasDown; mouseWasDown = down;
-                    if (pressed && !TestIgnoreClicks && now > clickGraceUntil && !input.Contains(Cursor.Position)) { End(); return; }
-                    bool focused = input.Focused;
-                    if (!streaming && !pet.ChatRevealing && now - lastActivity > (focused ? 60 : 12)) { End(); return; }
                     Point pos = InputPosition(); input.Place(pos.X, pos.Y);
                     if (now - lastTop > 2) { lastTop = now; input.KeepOnTop(); }
                     // 부기가 말을 끝까지 하고 나면 답장 칩을 내민다(말하는 동안엔 시선을 뺏지 않는다)
@@ -265,7 +261,7 @@ namespace Bugi
                     break;
                 case Kind.Done:
                 {
-                    streaming = false; lastActivity = now; chipsWanted = true;
+                    streaming = false; chipsWanted = true;
                     ChatMood mood = parser.Mood; string text = parser.Text;
                     if (string.IsNullOrEmpty(text)) { mood = ChatMood.Think; text = Loc.T("음... 뭐라고 해야 할지 모르겠어."); }
                     pet.ChatSay(mood, text, true);
@@ -274,7 +270,7 @@ namespace Bugi
                     break;
                 }
                 case Kind.Error:
-                    streaming = false; lastActivity = now;
+                    streaming = false;
                     if (history.Count > 0 && history[history.Count - 1].Role == "user") history.RemoveAt(history.Count - 1);
                     bool timeout = e.Text != null && (e.Text.Contains("초과") || e.Text.ToLowerInvariant().Contains("timeout"));
                     pet.ChatSayInstant(ChatMood.Sleepy, timeout
@@ -284,7 +280,8 @@ namespace Bugi
                             : Loc.T("으음... 잘 안 들렸어. Ollama가 켜져 있는지 확인해 줄래?"));
                     break;
                 case Kind.Silent:
-                    streaming = false; End(); nextProactive = now + 600;
+                    streaming = false; nextProactive = now + 600;
+                    if (input == null) End(); else pet.ChatSay(ChatMood.Neutral, "", true);   // 그새 사용자가 입력칸을 열었으면 대화는 남긴다
                     break;
             }
         }
@@ -306,7 +303,7 @@ namespace Bugi
             if (pet != null) return false;
             Pet p = app.LiveWindows.Select(w => w.Pet).FirstOrDefault(x => !x.Hidden && (x.State == PetState.Walk || x.State == PetState.Pause) && x.CanChat);
             if (p == null || !p.BeginChat(app, rng.Next(2) == 0 ? 1 : -1)) return false;
-            pet = p; p.ChatThink(); lastActivity = now;
+            pet = p; p.ChatThink();
             p.OnChatChar = ch => ChatSound.Char(ch, pet != null ? pet.Mood : ChatMood.Neutral);
             history.Add(ChatPersona.ProactivePrompt(ProactiveReason()));
             StartStream(ChatPersona.Build(history, DateTime.Now, p.Art.Id), true);
@@ -366,6 +363,7 @@ namespace Bugi
         internal string[] TestChips { get { return input != null ? input.Chips : null; } }
         internal bool TestPickChip(int number) { return input != null && input.ChooseChip(number); }
         internal Rectangle? InputBounds { get { return input != null ? (Rectangle?)input.Bounds : null; } }
+        internal Rectangle? CloseBounds { get { return input != null ? (Rectangle?)input.CloseBounds : null; } }
 
         public void Dispose()
         {

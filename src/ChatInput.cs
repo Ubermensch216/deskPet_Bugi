@@ -13,6 +13,7 @@ namespace Bugi
     /// 부기에게 말을 거는 입력칸. 채팅창이 아니라 부기 발치에 놓이는 얇은 알약 하나다.
     /// 그림(안티앨리어싱된 알약·그림자·보낸 말의 잔상)은 투명한 레이어드 창이 그리고,
     /// 글자 입력(한글 IME 포함)은 그 위에 얹은 테두리 없는 창의 TextBox 가 맡는다.
+    /// 대화는 Esc 나 알약 오른쪽 끝의 X 버튼으로만 끝난다(다른 곳을 눌러 포커스를 잃어도 입력칸은 남는다).
     /// </summary>
     internal sealed class ChatInput : IDisposable
     {
@@ -30,6 +31,7 @@ namespace Bugi
         private string echoText; private double echoStart = -100; private bool echoShown;
         private string[] chips; private double chipsStart; private int chipHover = -1;
         private RectangleF[] chipRects = new RectangleF[0];
+        private bool closeHover;
         private readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer { Interval = 40 };
         private int frameX = int.MinValue, frameY = int.MinValue;
         private bool disposed;
@@ -37,48 +39,45 @@ namespace Bugi
         internal event Action<string> Submitted;
         internal event Action Cancelled;
         internal event Action<int> Typing;
-        internal event Action ActivityChanged;
 
-        internal bool Focused { get { return edit.Focused || edit.ContainsFocus; } }
         internal string Text { get { return edit.Box.Text; } set { edit.Box.Text = value; } }
         internal Rectangle Bounds { get { return new Rectangle(frameX, frameY, frame.Width, frame.Height); } }
         internal string[] Chips { get { return chips; } }
         internal void SetCue(string text) { edit.SetCue(text); }
 
-        /// <summary>화면 좌표가 알약이나 답장 칩 위인가(투명한 여백은 아님). 밖을 눌러 대화를 끝낼지 가르는 데 쓴다.</summary>
-        internal bool Contains(Point screen)
-        {
-            if (disposed) return false;
-            var pill = new Rectangle(frameX + margin, frameY + margin + chipRow + echoH, pillW, pillH);
-            pill.Inflate((int)(3 * s), (int)(3 * s));
-            if (pill.Contains(screen)) return true;
-            foreach (RectangleF r in chipRects)
-                if (!r.IsEmpty && new RectangleF(frameX + r.X, frameY + r.Y, r.Width, r.Height).Contains(screen)) return true;
-            return false;
-        }
+        /// <summary>X(대화 끝내기) 버튼의 창 안 좌표. 알약 오른쪽 끝.</summary>
+        private RectangleF CloseRect { get { return new RectangleF(margin + pillW - 34 * s, margin + chipRow + echoH + pillH / 2f - 13 * s, 26 * s, 26 * s); } }
+        /// <summary>X 버튼의 화면 좌표(자동 점검용).</summary>
+        internal Rectangle CloseBounds { get { Rectangle r = Rectangle.Round(CloseRect); r.Offset(frameX, frameY); return r; } }
 
         internal ChatInput()
         {
-            pillW = (int)Math.Round(300 * s); pillH = (int)Math.Round(42 * s); margin = (int)Math.Round(8 * s); echoH = (int)Math.Round(36 * s); chipRow = (int)Math.Round(36 * s);
+            pillW = (int)Math.Round(328 * s); pillH = (int)Math.Round(42 * s); margin = (int)Math.Round(8 * s); echoH = (int)Math.Round(36 * s); chipRow = (int)Math.Round(36 * s);
             frame = new Frame(); frame.Size = new Size(pillW + margin * 2, chipRow + echoH + pillH + margin * 2);
             edit = new Editor(s);
             edit.Box.TextChanged += delegate { if (edit.Box.TextLength > 0) chips = null; if (Typing != null) Typing(edit.Box.TextLength); Redraw(); };
             edit.Chip += i => ChooseChip(i);
             frame.MouseMove += delegate (object o, MouseEventArgs e)
             {
-                int h = HitChip(e.Location);
-                if (h != chipHover) { chipHover = h; frame.Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Redraw(); }
+                int h = HitChip(e.Location); bool x = CloseRect.Contains(e.Location);
+                if (h != chipHover || x != closeHover) { chipHover = h; closeHover = x; frame.Cursor = h >= 0 || x ? Cursors.Hand : Cursors.Default; Redraw(); }
             };
-            frame.MouseLeave += delegate { if (chipHover != -1) { chipHover = -1; frame.Cursor = Cursors.Default; Redraw(); } };
+            frame.MouseLeave += delegate { if (chipHover != -1 || closeHover) { chipHover = -1; closeHover = false; frame.Cursor = Cursors.Default; Redraw(); } };
             frame.MouseDown += delegate (object o, MouseEventArgs e)
             {
-                if (e.Button != MouseButtons.Left) return;
+                if (e.Button != MouseButtons.Left || CloseRect.Contains(e.Location)) return;
                 int h = HitChip(e.Location);
                 if (h >= 0) ChooseChip(h + 1); else Focus();
             };
+            frame.MouseUp += delegate (object o, MouseEventArgs e)
+            {
+                // 끝내면 이 창이 사라지므로 마우스 처리가 끝난 뒤에 알린다
+                if (e.Button == MouseButtons.Left && CloseRect.Contains(e.Location))
+                    frame.BeginInvoke(new Action(delegate { if (!disposed && Cancelled != null) Cancelled(); }));
+            };
             edit.Submit += delegate { string t = edit.Box.Text.Trim(); if (t.Length > 0 && Submitted != null) Submitted(t); };
             edit.Cancel += delegate { if (Cancelled != null) Cancelled(); };
-            edit.GotLostFocus += delegate { Redraw(); if (ActivityChanged != null) ActivityChanged(); };
+            edit.GotLostFocus += delegate { Redraw(); };
             anim.Tick += delegate { if (echoText != null || echoShown || (chips != null && Environment.TickCount / 1000.0 - chipsStart < .6)) Redraw(); };
         }
 
@@ -145,7 +144,7 @@ namespace Bugi
             int editH = edit.Box.Height;
             int ex = x + margin + (int)(36 * s), ey = y + margin + chipRow + echoH + (pillH - editH) / 2;
             edit.Location = new Point(ex, ey);
-            edit.Size = new Size(pillW - (int)(36 * s) - (int)(34 * s), editH);
+            edit.Size = new Size(pillW - (int)(36 * s) - (int)(62 * s), editH);
         }
 
         /// <summary>보낸 말을 알약 위에 잠깐 띄웠다가 흐려지게 한다.</summary>
@@ -187,12 +186,13 @@ namespace Bugi
                 using (var fill = new LinearGradientBrush(orb, Color.FromArgb(70, 140, 255), Color.FromArgb(150, 90, 255), 45f)) g.FillEllipse(fill, orb);
                 DrawStar(g, cx, cy, 6.5f * s, Color.White);
                 DrawStar(g, cx + 6 * s, cy - 6 * s, 2.6f * s, Color.FromArgb(255, 226, 70));
-                // 오른쪽: 엔터 안내(글자가 있을 때 진하게)
+                // 오른쪽: 엔터 안내(글자가 있을 때 진하게)와 X(대화 끝내기) 버튼
                 bool has = edit.Box.TextLength > 0;
                 using (var f = new Font("Malgun Gothic", 14f * s, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (var br = new SolidBrush(has ? Blue : Color.FromArgb(190, 190, 200)))
                 using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                    g.DrawString("↵", f, br, new RectangleF(pill.Right - 34 * s, pill.Top, 28 * s, pill.Height), fmt);
+                    g.DrawString("↵", f, br, new RectangleF(pill.Right - 60 * s, pill.Top, 24 * s, pill.Height), fmt);
+                DrawClose(g);
                 // 보낸 말의 잔상
                 if (echoText != null && echoAlpha > 0)
                 {
@@ -259,6 +259,18 @@ namespace Bugi
                 }
             }
             chipRects = rects;
+        }
+
+        private void DrawClose(Graphics g)
+        {
+            RectangleF r = CloseRect;
+            using (var fill = new SolidBrush(closeHover ? Color.FromArgb(214, 226, 255) : Color.FromArgb(240, 236, 232))) g.FillEllipse(fill, r);
+            float cx = r.Left + r.Width / 2, cy = r.Top + r.Height / 2, a = 4.5f * s;
+            using (var pen = new Pen(closeHover ? Ink : Color.FromArgb(110, 110, 118), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a);
+                g.DrawLine(pen, cx - a, cy + a, cx + a, cy - a);
+            }
         }
 
         private static void DrawStar(Graphics g, float cx, float cy, float r, Color color)
@@ -372,7 +384,8 @@ namespace Bugi
 
             private void OnKey(object sender, KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; e.Handled = true; if (Cancel != null) Cancel(); return; }
+                // Alt+F4 도 Esc 처럼 대화를 끝낸다(글자 창만 닫혀 알약이 남지 않게)
+                if (e.KeyCode == Keys.Escape || (e.Alt && e.KeyCode == Keys.F4)) { e.SuppressKeyPress = true; e.Handled = true; if (Cancel != null) Cancel(); return; }
                 if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D3) { e.SuppressKeyPress = true; e.Handled = true; if (Chip != null) Chip(e.KeyCode - Keys.D0); return; }
                 if (e.KeyCode != Keys.Enter || e.Shift) return;
                 e.SuppressKeyPress = true; e.Handled = true;

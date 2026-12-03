@@ -330,7 +330,7 @@ namespace Bugi
                 }
             ChatOptions.Current.Mode = 0;
             // (2) 화면
-            var app = new App(true); app.Spawn(0); app.Chat.TestIgnoreClicks = true;       // 점검 도중 실제로 마우스를 눌러도 대화가 끝나지 않게
+            var app = new App(true); app.Spawn(0);
             Pet pet = app.LiveWindows[0].Pet;
             for (int i = 0; i < 60 && !pet.CanChat; i++) pump(.25);      // 날개를 퍼덕이며 내려와 착지할 때까지
             pump(.6);
@@ -369,19 +369,24 @@ namespace Bugi
                 for (int i = 0; i < 40 && app.Chat.DebugState.Contains("streaming") || app.Chat.DebugState.StartsWith("Thinking"); i++) pump(.25);
                 pump(.5);
             }
-            // 대화창 밖 클릭: 알약 안을 누르면 계속되고, 바깥을 누르면 대화가 끝난다(실제 마우스를 잠깐 움직인다)
+            // 대화는 Esc 나 X 로만 끝난다: 바깥을 누르고 한동안 두어도 남아 있어야 한다(실제 마우스를 잠깐 움직인다)
+            Action click = () => { pump(.15); mouse_event(2, 0, 0, 0, UIntPtr.Zero); pump(.05); mouse_event(4, 0, 0, 0, UIntPtr.Zero); pump(.4); };
             Rectangle ib = app.Chat.InputBounds ?? Rectangle.Empty;
             if (ib.IsEmpty) { log.AppendLine("FAIL 입력칸 없음"); failures++; }
             else
             {
-                app.Chat.TestIgnoreClicks = false;
-                Point inside = new Point(ib.Left + ib.Width / 2, ib.Bottom - 26), outside = new Point(Screen.PrimaryScreen.Bounds.Left + 40, Screen.PrimaryScreen.Bounds.Top + 40);
-                Cursor.Position = inside; pump(.15); mouse_event(2, 0, 0, 0, UIntPtr.Zero); pump(.05); mouse_event(4, 0, 0, 0, UIntPtr.Zero); pump(.4);
-                log.AppendLine("알약 안 클릭 후 활성: " + app.Chat.Active);
-                if (!app.Chat.Active) { log.AppendLine("FAIL 입력칸 안을 눌렀는데 대화가 끝남"); failures++; }
-                Cursor.Position = outside; pump(.15); mouse_event(2, 0, 0, 0, UIntPtr.Zero); pump(.05); mouse_event(4, 0, 0, 0, UIntPtr.Zero); pump(.6);
-                log.AppendLine("바깥 클릭 후 활성: " + app.Chat.Active);
-                if (app.Chat.Active) { log.AppendLine("FAIL 바깥을 눌렀는데 대화가 안 끝남"); failures++; }
+                Cursor.Position = new Point(Screen.PrimaryScreen.Bounds.Left + 40, Screen.PrimaryScreen.Bounds.Top + 40); click(); pump(13);
+                log.AppendLine("바깥 클릭 13초 후 활성: " + app.Chat.Active);
+                if (!app.Chat.Active) { log.AppendLine("FAIL 바깥을 눌렀더니 대화가 끝남"); failures++; }
+                shot("live_5c_unfocused");
+                Rectangle xb = app.Chat.CloseBounds ?? Rectangle.Empty;
+                if (!xb.IsEmpty) { Cursor.Position = new Point(xb.Left + xb.Width / 2, xb.Top + xb.Height / 2); click(); }
+                log.AppendLine("X 클릭 후 활성: " + app.Chat.Active);
+                if (app.Chat.Active) { log.AppendLine("FAIL X 를 눌렀는데 대화가 안 끝남"); failures++; }
+                for (int i = 0; i < 40 && !pet.CanChat; i++) pump(.25);
+                app.StartChat(pet); pump(.9); SendKeys.SendWait("{ESC}"); pump(.4);
+                log.AppendLine("Esc 후 활성: " + app.Chat.Active);
+                if (app.Chat.Active) { log.AppendLine("FAIL Esc 를 눌렀는데 대화가 안 끝남"); failures++; }
             }
             app.Chat.End(); pump(.6); shot("live_6_end");
             log.AppendLine("after end: " + app.Chat.DebugState + " badge=" + pet.ChatPresence.ToString("0.00") + " state=" + pet.State);
