@@ -25,7 +25,7 @@ namespace Bugi
         private readonly List<ChatMessage> history = new List<ChatMessage>();
         private Pet pet; private ChatInput input; private ReplyParser parser; private ChatRequest request;
         private int gen, extractedUpTo, warming;
-        private bool streaming, chipsWanted, prewarmEnabled;
+        private bool streaming, chipsWanted;
         private double nextProactive = -1, lastWarm = -999999, lastTop;
         private string warmSig = "", exaoneProbedSig = "";
         private HotkeyWindow hotkey;
@@ -56,37 +56,7 @@ namespace Bugi
             }
             if (!o.Enabled && pet != null) End();
             nextProactive = -1;
-            if (o.Enabled && !o.IsExaone && WarmSignature(o) != warmSig)
-            {
-                lastWarm = -999999;
-                if (prewarmEnabled) Prewarm();
-            }
-        }
-
-        /// <summary>앱 시작 직후 백그라운드에서 로컬 Ollama 모델을 미리 메모리에 올려 둔다(첫 대화가 느리지 않게).</summary>
-        internal void EnablePrewarm()
-        {
-            prewarmEnabled = true;
-            Prewarm();
-        }
-
-        private void Prewarm()
-        {
-            var opts = ChatOptions.Current;
-            if (!opts.Enabled || opts.IsExaone || !NeedsWarmup(opts, app.Now)) return;
-            if (Interlocked.CompareExchange(ref warming, 1, 0) != 0) return;
-            new Thread(delegate ()
-            {
-                try
-                {
-                    if (OllamaClient.Probe(opts) == ProbeResult.Ok && OllamaClient.Warmup(opts))
-                    {
-                        lastWarm = app.Now;
-                        warmSig = WarmSignature(opts);
-                    }
-                }
-                finally { Interlocked.Exchange(ref warming, 0); }
-            }) { IsBackground = true }.Start();
+            if (o.Enabled && !o.IsExaone && WarmSignature(o) != warmSig) lastWarm = -999999;
         }
 
         private static string WarmSignature(ChatOptions o) { return (o.Endpoint ?? "") + "|" + (o.Model ?? "") + "|" + (o.KeepAlive ?? ""); }
