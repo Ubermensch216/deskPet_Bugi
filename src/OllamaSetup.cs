@@ -311,7 +311,7 @@ namespace Bugi
         {
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create(o.Endpoint.TrimEnd('/') + "/api/pull");
+                var req = (HttpWebRequest)WebRequest.Create(OllamaClient.ResolveEndpoint(o.Endpoint) + "/api/pull");
                 req.Method = "POST"; req.Timeout = 30000; req.ReadWriteTimeout = 180000; req.Proxy = null; req.UserAgent = "Bugi-DeskPet";
                 byte[] body = new UTF8Encoding(false).GetBytes("{\"model\":" + Json.Quote(o.Model) + ",\"stream\":true}");
                 req.ContentType = "application/json"; req.ContentLength = body.Length;

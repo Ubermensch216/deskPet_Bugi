@@ -932,6 +932,8 @@ namespace Bugi
                 var lc = new ExaoneClient.LineCutter(); string cutText = lc.Feed("\n\n") + lc.Feed("[기쁨] 안") + lc.Feed("녕!\n부기: 또") + lc.Feed("더");
                 check(cutText == "[기쁨] 안녕!" && lc.Ended, "EXAONE 답: 앞 빈 줄 건너뛰고 첫 줄에서 끊기: " + cutText);
                 check(ExaoneClient.Probe(new ChatOptions { Provider = "exaone" , ExaoneKey = "" }) == ProbeResult.NoKey || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("EXAONE_API_KEY")), "EXAONE 키가 없으면 NoKey");
+                check(OllamaClient.ResolveEndpoint("http://localhost:11434/") == "http://127.0.0.1:11434" && OllamaClient.ResolveEndpoint("http://192.168.0.5:11434/") == "http://192.168.0.5:11434", "Ollama localhost 는 IPv4(127.0.0.1) 로 바로 연결하고 원격 주소는 그대로 둠");
+                check(Math.Abs(ChatController.KeepAliveWarmInterval("30m") - 1440) < 1 && ChatController.KeepAliveWarmInterval("0") == 0 && double.IsPositiveInfinity(ChatController.KeepAliveWarmInterval("-1")), "KeepAlive 문자열에서 예열 간격 계산");
                 ChatOptions.Current = new ChatOptions();
                 ChatMemory.Reload(); ChatMemory.Clear(); int added = ChatMemory.Add(new[] { "- 이름은 민수", "- 이름은 민수야", "없음", "- 고양이를 키운다" });
                 check(added == 2 && ChatMemory.Facts.Count == 2, "기억: 중복·'없음' 거르고 저장 (" + added + ")");

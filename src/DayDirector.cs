@@ -364,6 +364,8 @@ namespace Bugi
         private void TickAi(double now, DateTime dt)
         {
             if (!AiOn || working || now < aiBackoffUntil) return;
+            // 사용자가 AI 대화 중일 때는 백그라운드 장면·분류 요청으로 첫 대화 응답이 밀리지 않게 양보한다.
+            if (app.Chat != null && app.Chat.Active) return;
             var opts = ChatOptions.Current;
             // 1) 분류를 모르는 일정 제목(제목을 보내도 될 때만)
             if (ScheduleStore.TitlesForAi)

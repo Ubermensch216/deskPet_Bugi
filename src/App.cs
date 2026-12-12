@@ -139,7 +139,7 @@ namespace Bugi
             loadingRoster = true;
             if (roster.Length == 0) Spawn(); else foreach (int c in roster.Take(MaxPets)) Spawn(c);
             loadingRoster = false; if (!testMode) SaveRoster();
-            if (!testMode) StartupOption.RebindIfEnabled();
+            if (!testMode) { StartupOption.RebindIfEnabled(); Chat.EnablePrewarm(); }
         }
 
         private static int[] ParseRoster(string text)

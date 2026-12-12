@@ -24,9 +24,10 @@ namespace Bugi
         private readonly ConcurrentQueue<Evt> inbox = new ConcurrentQueue<Evt>();
         private readonly List<ChatMessage> history = new List<ChatMessage>();
         private Pet pet; private ChatInput input; private ReplyParser parser; private ChatRequest request;
-        private int gen, extractedUpTo;
-        private bool streaming, chipsWanted;
-        private double nextProactive = -1, lastWarm = -999, lastTop;
+        private int gen, extractedUpTo, warming;
+        private bool streaming, chipsWanted, prewarmEnabled;
+        private double nextProactive = -1, lastWarm = -999999, lastTop;
+        private string warmSig = "", exaoneProbedSig = "";
         private HotkeyWindow hotkey;
         private readonly Random rng = new Random();
 
@@ -55,10 +56,67 @@ namespace Bugi
             }
             if (!o.Enabled && pet != null) End();
             nextProactive = -1;
+            if (o.Enabled && !o.IsExaone && WarmSignature(o) != warmSig)
+            {
+                lastWarm = -999999;
+                if (prewarmEnabled) Prewarm();
+            }
+        }
+
+        /// <summary>앱 시작 직후 백그라운드에서 로컬 Ollama 모델을 미리 메모리에 올려 둔다(첫 대화가 느리지 않게).</summary>
+        internal void EnablePrewarm()
+        {
+            prewarmEnabled = true;
+            Prewarm();
+        }
+
+        private void Prewarm()
+        {
+            var opts = ChatOptions.Current;
+            if (!opts.Enabled || opts.IsExaone || !NeedsWarmup(opts, app.Now)) return;
+            if (Interlocked.CompareExchange(ref warming, 1, 0) != 0) return;
+            new Thread(delegate ()
+            {
+                try
+                {
+                    if (OllamaClient.Probe(opts) == ProbeResult.Ok && OllamaClient.Warmup(opts))
+                    {
+                        lastWarm = app.Now;
+                        warmSig = WarmSignature(opts);
+                    }
+                }
+                finally { Interlocked.Exchange(ref warming, 0); }
+            }) { IsBackground = true }.Start();
+        }
+
+        private static string WarmSignature(ChatOptions o) { return (o.Endpoint ?? "") + "|" + (o.Model ?? "") + "|" + (o.KeepAlive ?? ""); }
+        private static string ExaoneSignature(ChatOptions o) { return (o.ExaoneEndpoint ?? "") + "|" + (o.ExaoneModel ?? "") + "|" + (o.ExaoneKeyEffective ?? ""); }
+
+        private bool NeedsWarmup(ChatOptions o, double now)
+        {
+            if (WarmSignature(o) != warmSig) return true;
+            double interval = KeepAliveWarmInterval(o.KeepAlive);
+            return now - lastWarm > interval;
+        }
+
+        /// <summary>KeepAlive 문자열("30m", "1h", "300s", "-1" 등)에서 모델이 내려가기 전에 다시 예열할 간격(초)을 구한다.</summary>
+        internal static double KeepAliveWarmInterval(string keepAlive)
+        {
+            string s = (keepAlive ?? "").Trim().ToLowerInvariant();
+            if (s == "-1" || s == "-1s" || s == "-1m") return double.PositiveInfinity;
+            if (s == "0" || s == "0s" || s == "0m") return 0;
+            double mult = 1;
+            if (s.EndsWith("h")) { mult = 3600; s = s.Substring(0, s.Length - 1); }
+            else if (s.EndsWith("m")) { mult = 60; s = s.Substring(0, s.Length - 1); }
+            else if (s.EndsWith("s")) { mult = 1; s = s.Substring(0, s.Length - 1); }
+            double val;
+            if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0)
+                return Math.Max(30, val * mult * 0.8);
+            return 25 * 60;
         }
 
         // ───────── 시작·끝 ─────────
-        internal void Begin(Pet p)
+        internal void Begin(Pet p, bool skipProbe = false)
         {
             var o = ChatOptions.Current;
             if (p == null) return;
@@ -72,7 +130,7 @@ namespace Bugi
                 pet = p; streaming = false; chipsWanted = true;
                 ChatMood mood; string hello = ChatPersona.Greeting(rng, DateTime.Now, out mood);
                 p.ChatSayInstant(mood, hello);
-                StartProbe();
+                if (!skipProbe) StartProbe();
             }
             pet.OnChatChar = ch => ChatSound.Char(ch, pet != null ? pet.Mood : ChatMood.Neutral);
             OpenInput();
@@ -138,9 +196,10 @@ namespace Bugi
             if (p == null) return false;
             if (openInput)
             {
-                Begin(p);
+                bool immediate = !string.IsNullOrWhiteSpace(text);
+                Begin(p, immediate);
                 if (pet == null) return false;
-                if (!string.IsNullOrWhiteSpace(text)) Send(text.Trim());
+                if (immediate) Send(text.Trim());
                 return true;
             }
             if (pet != null && pet != p) End();
@@ -187,7 +246,12 @@ namespace Bugi
                 // EXAONE 은 초당 호출 수 제한이 있어 확인 요청 바로 뒤 본 요청이 429 로 밀린다(재시도 1.2초). 실패해도 Silent 로 조용히 끝나니 확인은 Ollama 에서만 한다.
                 if (proactive && !opts.IsExaone && LlmClient.Probe(opts) != ProbeResult.Ok) { inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Silent }); return; }
                 string err = LlmClient.Stream(opts, msgs, tok => inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Token, Text = tok }), req, mode.NumPredict, mode.Temperature);
-                if (err == null) inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Done });
+                if (err == null)
+                {
+                    if (opts.IsExaone) exaoneProbedSig = ExaoneSignature(opts);
+                    else { lastWarm = app.Now; warmSig = WarmSignature(opts); }
+                    inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Done });
+                }
                 else if (err != "cancelled") inbox.Enqueue(new Evt { Gen = g, Kind = proactive ? Kind.Silent : Kind.Error, Text = err });
             }) { IsBackground = true };
             worker.Start();
@@ -196,13 +260,33 @@ namespace Bugi
         /// <summary>서버가 켜져 있는지, 모델이 있는지 보고 모델을 메모리에 올려 둔다(사용자가 글을 치는 동안 로딩이 끝나도록).</summary>
         private void StartProbe()
         {
-            var opts = ChatOptions.Current; int g = gen; double now = app.Now;
-            bool warm = now - lastWarm > 25 * 60; if (warm) lastWarm = now;
+            var opts = ChatOptions.Current; int g = gen;
+            if (opts.IsExaone)
+            {
+                if (string.IsNullOrEmpty(opts.ExaoneKeyEffective)) { inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Probe, Probe = ProbeResult.NoKey }); return; }
+                string sig = ExaoneSignature(opts);
+                // 이미 확인된 EXAONE 설정이면 매번 확인 요청을 보내지 않는다(초당 호출 제한 429 로 첫 대화가 밀리는 것을 방지).
+                if (exaoneProbedSig == sig) return;
+                new Thread(delegate ()
+                {
+                    ProbeResult r = ExaoneClient.Probe(opts);
+                    if (r == ProbeResult.Ok) exaoneProbedSig = sig;
+                    inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Probe, Probe = r });
+                }) { IsBackground = true }.Start();
+                return;
+            }
             new Thread(delegate ()
             {
-                ProbeResult r = LlmClient.Probe(opts);
+                ProbeResult r = OllamaClient.Probe(opts);
                 inbox.Enqueue(new Evt { Gen = g, Kind = Kind.Probe, Probe = r });
-                if (r == ProbeResult.Ok && warm) LlmClient.Warmup(opts);
+                if (r == ProbeResult.Ok && NeedsWarmup(opts, app.Now) && Interlocked.CompareExchange(ref warming, 1, 0) == 0)
+                {
+                    try
+                    {
+                        if (OllamaClient.Warmup(opts)) { lastWarm = app.Now; warmSig = WarmSignature(opts); }
+                    }
+                    finally { Interlocked.Exchange(ref warming, 0); }
+                }
             }) { IsBackground = true }.Start();
         }
 

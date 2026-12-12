@@ -14,7 +14,7 @@ namespace Bugi
     internal static class LlmClient
     {
         internal static ProbeResult Probe(ChatOptions o) { return o.IsExaone ? ExaoneClient.Probe(o) : OllamaClient.Probe(o); }
-        internal static void Warmup(ChatOptions o) { if (!o.IsExaone) OllamaClient.Warmup(o); }   // 클라우드는 미리 올릴 게 없다
+        internal static bool Warmup(ChatOptions o) { return !o.IsExaone && OllamaClient.Warmup(o); }   // 클라우드는 미리 올릴 게 없다
         internal static string Stream(ChatOptions o, List<ChatMessage> msgs, Action<string> onToken, ChatRequest handle, int numPredict = 170, double temperature = .85)
         { return o.IsExaone ? ExaoneClient.Stream(o, msgs, onToken, handle, numPredict, temperature) : OllamaClient.Stream(o, msgs, onToken, handle, numPredict, temperature); }
         internal static string Complete(ChatOptions o, List<ChatMessage> msgs, int numPredict, double temperature)
